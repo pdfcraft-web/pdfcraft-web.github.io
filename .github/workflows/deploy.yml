@@ -77,11 +77,19 @@ jobs:
           ref: web
           path: web-branch
 
+
       - name: Update web branch
         run: |
           rsync -a --delete --exclude='.git' site/ web-branch/
 
           cd web-branch
+
+          # Split files exceeding GitHub's file size limit.
+          while IFS= read -r -d '' file; do
+            echo "Splitting oversized file: $file"
+            split -b 50M -d -a 4 -- "$file" "${file}.part-"
+            rm -- "$file"
+          done < <(find . -path './.git' -prune -o -type f -size +95M -print0)
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
