@@ -24,7 +24,13 @@ dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
       @media (prefers-color-scheme: dark) { html, body { background: #19191c; } }
     </style>
   <link rel="modulepreload" href="./pdfcraft-web-4f567adfec4b02d7.js" crossorigin="anonymous" integrity="sha384-lp11K9VT76gY1V8lpsK7UlHxjsQ5zVcR4REvSB+jNa+facwyJmZZ5+/jIKE4fOQF"><link rel="modulepreload" href="./snippets/eframe-d31a8450ea12dfc1/inline0.js" crossorigin="anonymous" integrity="sha384-uPZQ72BwgZ4v7Km6+UIFbkDDlt7ShGEsAVEHVN/+wZSGFhItJZB83iKMFQXauTSs"><link rel="preload" href="./pdfcraft-web-4f567adfec4b02d7_bg.wasm" crossorigin="anonymous" integrity="sha384-1fKkWerq4VdKoSCFgKZIRrMpycVomOi+RjrQRTYe7kvnhzOHPRFq5yFZyMlIXgDG" as="fetch" type="application/wasm">  <meta name="pdfcraft-ocr-worker" content="./pdfcraft-ocr-worker-d9a7ea5f70977e3a_loader.js" />
-  </head>
+  <!-- pdfcraft-web-pwa:begin -->
+<link rel="manifest" href="./pdfcraft-pwa.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="./pdfcraft-pwa/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="./pdfcraft-pwa/apple-touch-icon.png">
+<meta name="theme-color" content="#8a011e">
+<!-- pdfcraft-web-pwa:end -->
+</head>
   <body>
     <canvas id="pdfcraft"></canvas>
   </body>
