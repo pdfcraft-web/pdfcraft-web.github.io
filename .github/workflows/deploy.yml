@@ -102,19 +102,49 @@ jobs:
           site = Path("site")
           icons = site / "pdfcraft-pwa"
 
-          with Image.open(icons / "icon-512.png") as image:
-              image = image.convert("RGBA")
+          # Load the original upstream icon.
+          with Image.open(icons / "icon-512.png") as source:
+              artwork = source.convert("RGBA")
 
-              if image.size != (512, 512):
-                  raise ValueError("Unexpected upstream icon size")
+          # Remove the existing transparent margins.
+          bounds = artwork.getchannel("A").getbbox()
 
-              for name, size in [
-                  ("icon-192.png", 192),
-                  ("apple-touch-icon.png", 180),
-              ]:
-                  image.resize(
-                      (size, size), Image.Resampling.LANCZOS
-                  ).save(icons / name, optimize=True)
+          if bounds is None:
+              raise ValueError("Upstream icon is fully transparent")
+
+          artwork = artwork.crop(bounds)
+
+          # Generate icons with a 10% transparent margin
+          # on each side, preserving the aspect ratio.
+          for name, size in [
+              ("icon-512.png", 512),
+              ("icon-192.png", 192),
+              ("apple-touch-icon.png", 180),
+          ]:
+              margin = (size + 9) // 10
+              inner_size = size - 2 * margin
+
+              resized = ImageOps.contain(
+                  artwork,
+                  (inner_size, inner_size),
+                  Image.Resampling.LANCZOS
+              )
+
+              canvas = Image.new(
+                  "RGBA", (size, size), (0, 0, 0, 0)
+              )
+
+              canvas.alpha_composite(
+                  resized,
+                  (
+                      (size - resized.width) // 2,
+                      (size - resized.height) // 2
+                  )
+              )
+
+              canvas.save(icons / name, optimize=True)
+
+              print(f"Generated {name} with {margin}px margin")
 
           manifest = {
               "id": "./",
