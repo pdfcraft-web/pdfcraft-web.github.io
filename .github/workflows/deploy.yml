@@ -1,0 +1,111 @@
+
+name: Update and Deploy PdfCraft WASM
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Download latest PdfCraft WASM release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(gh release view \
+            --repo storytold/pdfcraft \
+            --json tagName --jq '.tagName')
+
+          echo "Downloading PdfCraft ${VERSION}"
+
+          mkdir -p downloads
+
+          gh release download "$VERSION" \
+            --repo storytold/pdfcraft \
+            --pattern "pdfcraft-web-*.zip" \
+            --pattern "SHA256SUMS.txt" \
+            --dir downloads
+
+          echo "PDFCRAFT_VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Verify download checksum
+        working-directory: downloads
+        run: |
+          sha256sum --check --ignore-missing SHA256SUMS.txt
+
+      - name: Extract and prepare website
+        run: |
+          mkdir -p extracted site
+
+          unzip -q downloads/pdfcraft-web-*.zip -d extracted
+
+          INDEX=$(find extracted -type f -name index.html -print -quit)
+
+          if [ -z "$INDEX" ]; then
+            echo "Error: index.html not found"
+            exit 1
+          fi
+
+          cp -a "$(dirname "$INDEX")/." site/
+
+          touch site/.nojekyll
+          echo "$PDFCRAFT_VERSION" > site/version.txt
+
+          echo "Website files:"
+          ls -lah site/
+
+      - name: Checkout web branch
+        uses: actions/checkout@v6
+        with:
+          ref: web
+          path: web-branch
+
+      - name: Update web branch
+        run: |
+          rsync -a --delete --exclude='.git' site/ web-branch/
+
+          cd web-branch
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A
+
+          if git diff --cached --quiet; then
+            echo "Website is already up to date."
+          else
+            git commit -m "Update PdfCraft to $PDFCRAFT_VERSION"
+            git push origin HEAD:web
+          fi
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+      - name: Deployment summary
+        run: |
+          echo "## PdfCraft deployed successfully" >> "$GITHUB_STEP_SUMMARY"
+          echo "Version: $PDFCRAFT_VERSION" >> "$GITHUB_STEP_SUMMARY"
+          echo "Website: ${{ steps.deployment.outputs.page_url }}" >> "$GITHUB_STEP_SUMMARY"
