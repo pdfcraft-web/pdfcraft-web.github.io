@@ -71,12 +71,129 @@ jobs:
           echo "Website files:"
           ls -lah site/
 
+      - name: Add PWA installability
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p site/pdfcraft-pwa
+
+          # Download the original PdfCraft application icon.
+          gh api --method GET \
+            repos/storytold/pdfcraft/contents/assets/app-icon/hicolor/512x512/apps/ai.storyteller.pdfcraft.png \
+            -f ref=v0.23.2 --jq '.content' |
+            base64 --decode > site/pdfcraft-pwa/icon-512.png
+
+          PYTHON=python3
+
+          if ! python3 -c 'import PIL' 2>/dev/null; then
+            python3 -m venv "$RUNNER_TEMP/pdfcraft-pwa-venv"
+            PYTHON="$RUNNER_TEMP/pdfcraft-pwa-venv/bin/python"
+            "$PYTHON" -m pip install --disable-pip-version-check Pillow
+          fi
+
+          "$PYTHON" - <<'PY'
+          import json
+          import re
+          from pathlib import Path
+          from PIL import Image
+          from html.parser import HTMLParser
+
+          site = Path("site")
+          icons = site / "pdfcraft-pwa"
+
+          with Image.open(icons / "icon-512.png") as image:
+              image = image.convert("RGBA")
+
+              if image.size != (512, 512):
+                  raise ValueError("Unexpected upstream icon size")
+
+              for name, size in [
+                  ("icon-192.png", 192),
+                  ("apple-touch-icon.png", 180),
+              ]:
+                  image.resize(
+                      (size, size), Image.Resampling.LANCZOS
+                  ).save(icons / name, optimize=True)
+
+          manifest = {
+              "id": "./",
+              "name": "PdfCraft Web",
+              "short_name": "PdfCraft",
+              "description": "A browser-based PDF reader and editor.",
+              "start_url": "./",
+              "scope": "./",
+              "display": "standalone",
+              "background_color": "#f1f1f3",
+              "theme_color": "#8a011e",
+              "icons": [
+                  {
+                      "src": "./pdfcraft-pwa/icon-192.png",
+                      "sizes": "192x192",
+                      "type": "image/png",
+                      "purpose": "any"
+                  },
+                  {
+                      "src": "./pdfcraft-pwa/icon-512.png",
+                      "sizes": "512x512",
+                      "type": "image/png",
+                      "purpose": "any"
+                  }
+              ]
+          }
+
+          index = site / "index.html"
+          html = index.read_text(encoding="utf-8")
+
+          metadata = """<!-- pdfcraft-web-pwa:begin -->
+          <link rel="manifest" href="./pdfcraft-pwa.webmanifest">
+          <link rel="icon" type="image/png" sizes="192x192" href="./pdfcraft-pwa/icon-192.png">
+          <link rel="apple-touch-icon" sizes="180x180" href="./pdfcraft-pwa/apple-touch-icon.png">
+          <meta name="theme-color" content="#8a011e">
+          <!-- pdfcraft-web-pwa:end -->
+          """
+
+          html = html.replace(metadata, "")
+
+          class ManifestDetector(HTMLParser):
+              found = False
+
+              def handle_starttag(self, tag, attrs):
+                  attrs = dict(attrs)
+                  if tag == "link" and "manifest" in (
+                      attrs.get("rel") or ""
+                  ).lower().split():
+                      self.found = True
+
+          detector = ManifestDetector()
+          detector.feed(html)
+
+          if detector.found:
+              print("Upstream already provides a manifest.")
+          else:
+              head = re.search(r"</head\s*>", html, re.I)
+
+              if not head:
+                  raise ValueError("Missing closing head tag")
+
+              (site / "pdfcraft-pwa.webmanifest").write_text(
+                  json.dumps(manifest, indent=2) + "\n",
+                  encoding="utf-8"
+              )
+
+              index.write_text(
+                  html[:head.start()] + metadata + html[head.start():],
+                  encoding="utf-8"
+              )
+
+              print("PWA installability metadata added")
+          PY
+
       - name: Checkout web branch
         uses: actions/checkout@v6
         with:
           ref: web
           path: web-branch
-
 
       - name: Update web branch
         run: |
