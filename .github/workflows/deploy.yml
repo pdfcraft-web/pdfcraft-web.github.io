@@ -96,7 +96,7 @@ jobs:
           import json
           import re
           from pathlib import Path
-          from PIL import Image
+          from PIL import Image, ImageOps
           from html.parser import HTMLParser
 
           site = Path("site")
