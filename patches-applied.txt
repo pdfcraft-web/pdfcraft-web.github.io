@@ -1,0 +1,2 @@
+patches/pdfcraft-browser-save.patch
+https://github.com/storytold/pdfcraft/pull/9370

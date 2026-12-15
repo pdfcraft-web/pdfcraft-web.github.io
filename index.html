@@ -6,8 +6,8 @@
     <title>PdfCraft</title>
     
 <script type="module">
-import init, * as bindings from './pdfcraft-web-4f567adfec4b02d7.js';
-const wasm = await init({ module_or_path: './pdfcraft-web-4f567adfec4b02d7_bg.wasm' });
+import init, * as bindings from './pdfcraft-web-75fb4c12d33b7bac.js';
+const wasm = await init({ module_or_path: './pdfcraft-web-75fb4c12d33b7bac_bg.wasm' });
 
 
 window.wasmBindings = bindings;
@@ -23,7 +23,7 @@ dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
       canvas { width: 100%; height: 100%; display: block; outline: none; }
       @media (prefers-color-scheme: dark) { html, body { background: #19191c; } }
     </style>
-  <link rel="modulepreload" href="./pdfcraft-web-4f567adfec4b02d7.js" crossorigin="anonymous" integrity="sha384-lp11K9VT76gY1V8lpsK7UlHxjsQ5zVcR4REvSB+jNa+facwyJmZZ5+/jIKE4fOQF"><link rel="modulepreload" href="./snippets/eframe-d31a8450ea12dfc1/inline0.js" crossorigin="anonymous" integrity="sha384-uPZQ72BwgZ4v7Km6+UIFbkDDlt7ShGEsAVEHVN/+wZSGFhItJZB83iKMFQXauTSs"><link rel="preload" href="./pdfcraft-web-4f567adfec4b02d7_bg.wasm" crossorigin="anonymous" integrity="sha384-1fKkWerq4VdKoSCFgKZIRrMpycVomOi+RjrQRTYe7kvnhzOHPRFq5yFZyMlIXgDG" as="fetch" type="application/wasm">  <meta name="pdfcraft-ocr-worker" content="./pdfcraft-ocr-worker-d9a7ea5f70977e3a_loader.js" />
+  <link rel="modulepreload" href="./pdfcraft-web-75fb4c12d33b7bac.js" crossorigin="anonymous" integrity="sha384-r1itCA4CXeaV2Px3mJivf0++Ass0Tw7KLvY0C58AQns9mn526/avKR1Prdww48Zv"><link rel="modulepreload" href="./snippets/eframe-d31a8450ea12dfc1/inline0.js" crossorigin="anonymous" integrity="sha384-uPZQ72BwgZ4v7Km6+UIFbkDDlt7ShGEsAVEHVN/+wZSGFhItJZB83iKMFQXauTSs"><link rel="preload" href="./pdfcraft-web-75fb4c12d33b7bac_bg.wasm" crossorigin="anonymous" integrity="sha384-pB4747/KjgrqIRdgIzVRvtPbSwWXomLg/Fa1xYvmQMNFDE5HeGf3s+gjhKG0n0VH" as="fetch" type="application/wasm">  <meta name="pdfcraft-ocr-worker" content="./pdfcraft-ocr-worker-d9a7ea5f70977e3a_loader.js" />
   <!-- pdfcraft-web-pwa:begin -->
 <link rel="manifest" href="./pdfcraft-pwa.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="./pdfcraft-pwa/icon-192.png">
