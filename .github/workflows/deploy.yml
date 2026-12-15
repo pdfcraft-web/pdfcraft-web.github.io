@@ -107,11 +107,8 @@ jobs:
         run: |
           set -euo pipefail
           I18N_REV=$(tr -d '[:space:]' < craft-i18n.rev)
-          FONTS_REV=$(sed -nE 's/^[[:space:]]*craft-fonts-ref:[[:space:]]*([0-9a-f]{40})[[:space:]]*$/\1/p' .github/workflows/release.yml | head -n 1)
           [[ "$I18N_REV" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Invalid upstream craft-i18n.rev"; exit 1; }
-          [[ "$FONTS_REV" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Could not read upstream craft-fonts-ref"; exit 1; }
           echo "i18n_rev=$I18N_REV" >> "$GITHUB_OUTPUT"
-          echo "fonts_rev=$FONTS_REV" >> "$GITHUB_OUTPUT"
 
       - name: Check out the release's translation catalogs
         if: steps.patch.outputs.patched == 'true'
@@ -120,15 +117,6 @@ jobs:
           repository: storytold/craft-i18n
           ref: ${{ steps.build_inputs.outputs.i18n_rev }}
           path: craft-i18n
-          persist-credentials: false
-
-      - name: Check out the release's font assets
-        if: steps.patch.outputs.patched == 'true'
-        uses: actions/checkout@v6
-        with:
-          repository: storytold/craft-fonts
-          ref: ${{ steps.build_inputs.outputs.fonts_rev }}
-          path: craft-fonts
           persist-credentials: false
 
       - name: Install Rust and Trunk
@@ -168,8 +156,6 @@ jobs:
         env:
           CRAFT_I18N_DIR: ${{ github.workspace }}/craft-i18n
           CRAFT_I18N_REQUIRED: "1"
-          CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
-          CRAFT_FONTS_REQUIRED: "1"
           PDFCRAFT_VERSION: ${{ steps.release.outputs.package_version }}
           PDFCRAFT_BUILD_LABEL: websave.9345
           CARGO_INCREMENTAL: "0"
@@ -177,7 +163,6 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C "$CRAFT_I18N_DIR" rev-parse HEAD)" = "$(tr -d '[:space:]' < craft-i18n.rev)"
-          test "$(git -C "$CRAFT_FONTS_DIR" rev-parse HEAD)" = "$(sed -nE 's/^[[:space:]]*craft-fonts-ref:[[:space:]]*([0-9a-f]{40})[[:space:]]*$/\1/p' .github/workflows/release.yml | head -n 1)"
           bash packaging/web/package.sh
           git diff --exit-code -- Cargo.lock
 
@@ -191,7 +176,7 @@ jobs:
 
   deploy:
     needs: prepare
-    if: inputs.deploy_site
+    if: inputs.deploy_site && github.ref == 'refs/heads/deployment'
     runs-on: ubuntu-latest
     permissions:
       contents: write
