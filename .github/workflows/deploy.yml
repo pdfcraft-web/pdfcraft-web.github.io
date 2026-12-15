@@ -1,54 +1,220 @@
-
 name: Update and Deploy PdfCraft WASM
 
 on:
   workflow_dispatch:
+    inputs:
+      temporary_patch:
+        description: Apply the temporary browser-save patch when it matches upstream source
+        type: boolean
+        default: true
+      deploy_site:
+        description: Deploy the prepared website (uncheck for a build-only test)
+        type: boolean
+        default: true
 
 permissions:
-  contents: write
-  pages: write
-  id-token: write
+  contents: read
 
 concurrency:
   group: github-pages
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  prepare:
     runs-on: ubuntu-latest
-
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    timeout-minutes: 120
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      patched: ${{ steps.patch.outputs.patched }}
 
     steps:
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
+      - name: Check out deployment repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
-      - name: Download latest PdfCraft WASM release
+      - name: Select latest release
+        id: release
         env:
           GH_TOKEN: ${{ github.token }}
+          PATCH_ENABLED: ${{ inputs.temporary_patch }}
         run: |
-          VERSION=$(gh release view \
-            --repo storytold/pdfcraft \
-            --json tagName --jq '.tagName')
-
-          echo "Downloading PdfCraft ${VERSION}"
-
+          set -euo pipefail
+          VERSION=$(gh release view --repo storytold/pdfcraft --json tagName --jq '.tagName')
+          CHECK_PATCH=false
+          if [[ "$PATCH_ENABLED" == true && -f patches/pdfcraft-browser-save.patch ]]; then
+            CHECK_PATCH=true
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "package_version=${VERSION#v}" >> "$GITHUB_OUTPUT"
+          echo "check_patch=$CHECK_PATCH" >> "$GITHUB_OUTPUT"
           mkdir -p downloads
 
+      - name: Check out upstream release source
+        if: steps.release.outputs.check_patch == 'true'
+        uses: actions/checkout@v6
+        with:
+          repository: storytold/pdfcraft
+          ref: refs/tags/${{ steps.release.outputs.version }}
+          path: upstream
+          persist-credentials: false
+
+      - name: Check and apply temporary browser-save patch
+        id: patch
+        env:
+          CHECK_PATCH: ${{ steps.release.outputs.check_patch }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          PATCH="$GITHUB_WORKSPACE/patches/pdfcraft-browser-save.patch"
+          PATCHED=false
+          if [[ "$CHECK_PATCH" != true ]]; then
+            echo "Temporary patch disabled or absent; using official $VERSION release."
+          elif git -C upstream apply --reverse --check "$PATCH" 2>/dev/null; then
+            echo "Patch already present in $VERSION; using official release."
+          elif git -C upstream apply --check "$PATCH" 2>/dev/null; then
+            git -C upstream apply "$PATCH"
+            git -C upstream diff --check
+            git -C upstream apply --reverse --check "$PATCH"
+            PATCHED=true
+            echo "Applied temporary browser-save patch to $VERSION."
+          else
+            echo "::warning::Temporary patch no longer matches $VERSION. Using official release; check upstream issue #9345 before assuming the bug is fixed."
+          fi
+          echo "patched=$PATCHED" >> "$GITHUB_OUTPUT"
+
+      - name: Download official PdfCraft WASM release
+        if: steps.patch.outputs.patched != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
           gh release download "$VERSION" \
             --repo storytold/pdfcraft \
             --pattern "pdfcraft-web-*.zip" \
             --pattern "SHA256SUMS.txt" \
             --dir downloads
 
-          echo "PDFCRAFT_VERSION=$VERSION" >> "$GITHUB_ENV"
-
-      - name: Verify download checksum
+      - name: Verify official download checksum
+        if: steps.patch.outputs.patched != 'true'
         working-directory: downloads
+        run: sha256sum --check --ignore-missing SHA256SUMS.txt
+
+      - name: Read upstream build input revisions
+        if: steps.patch.outputs.patched == 'true'
+        id: build_inputs
+        working-directory: upstream
         run: |
-          sha256sum --check --ignore-missing SHA256SUMS.txt
+          set -euo pipefail
+          I18N_REV=$(tr -d '[:space:]' < craft-i18n.rev)
+          FONTS_REV=$(sed -nE 's/^[[:space:]]*craft-fonts-ref:[[:space:]]*([0-9a-f]{40})[[:space:]]*$/\1/p' .github/workflows/release.yml | head -n 1)
+          [[ "$I18N_REV" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Invalid upstream craft-i18n.rev"; exit 1; }
+          [[ "$FONTS_REV" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Could not read upstream craft-fonts-ref"; exit 1; }
+          echo "i18n_rev=$I18N_REV" >> "$GITHUB_OUTPUT"
+          echo "fonts_rev=$FONTS_REV" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the release's translation catalogs
+        if: steps.patch.outputs.patched == 'true'
+        uses: actions/checkout@v6
+        with:
+          repository: storytold/craft-i18n
+          ref: ${{ steps.build_inputs.outputs.i18n_rev }}
+          path: craft-i18n
+          persist-credentials: false
+
+      - name: Check out the release's font assets
+        if: steps.patch.outputs.patched == 'true'
+        uses: actions/checkout@v6
+        with:
+          repository: storytold/craft-fonts
+          ref: ${{ steps.build_inputs.outputs.fonts_rev }}
+          path: craft-fonts
+          persist-credentials: false
+
+      - name: Install Rust and Trunk
+        if: steps.patch.outputs.patched == 'true'
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+          # Same Trunk version and verified archive as upstream's web release workflow.
+          TRUNK_ARCHIVE="$RUNNER_TEMP/trunk.tar.gz"
+          curl --fail --location --retry 3 \
+            https://github.com/trunk-rs/trunk/releases/download/v0.21.14/trunk-x86_64-unknown-linux-gnu.tar.gz \
+            -o "$TRUNK_ARCHIVE"
+          echo "f2b4680cd239693a646a2795e4633c625328d7b2a044fbe749fa3a2fe9e7036b  $TRUNK_ARCHIVE" | sha256sum --check
+          mkdir -p "$HOME/.cargo/bin"
+          tar -xzf "$TRUNK_ARCHIVE" -C "$HOME/.cargo/bin" trunk
+          trunk --version
+
+      - name: Add swap for WASM linking and optimization
+        if: steps.patch.outputs.patched == 'true'
+        run: |
+          set -euo pipefail
+          size=$(( $(df --output=avail -B1G / | tail -n 1 | tr -dc '0-9') - 20 ))
+          if (( size > 16 )); then size=16; fi
+          if (( size < 2 )); then
+            echo "::warning::Insufficient free disk space for additional swap."
+            exit 0
+          fi
+          sudo fallocate -l "${size}G" /pdfcraft-web-swap
+          sudo chmod 600 /pdfcraft-web-swap
+          sudo mkswap /pdfcraft-web-swap >/dev/null
+          sudo swapon /pdfcraft-web-swap
+
+      - name: Build and package patched WASM
+        if: steps.patch.outputs.patched == 'true'
+        working-directory: upstream
+        env:
+          CRAFT_I18N_DIR: ${{ github.workspace }}/craft-i18n
+          CRAFT_I18N_REQUIRED: "1"
+          CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
+          CRAFT_FONTS_REQUIRED: "1"
+          PDFCRAFT_VERSION: ${{ steps.release.outputs.package_version }}
+          PDFCRAFT_BUILD_LABEL: websave.9345
+          CARGO_INCREMENTAL: "0"
+          DIST: ${{ github.workspace }}/downloads
+        run: |
+          set -euo pipefail
+          test "$(git -C "$CRAFT_I18N_DIR" rev-parse HEAD)" = "$(tr -d '[:space:]' < craft-i18n.rev)"
+          test "$(git -C "$CRAFT_FONTS_DIR" rev-parse HEAD)" = "$(sed -nE 's/^[[:space:]]*craft-fonts-ref:[[:space:]]*([0-9a-f]{40})[[:space:]]*$/\1/p' .github/workflows/release.yml | head -n 1)"
+          bash packaging/web/package.sh
+          git diff --exit-code -- Cargo.lock
+
+      - name: Upload prepared WASM package
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdfcraft-web-package
+          path: downloads/pdfcraft-web-*.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  deploy:
+    needs: prepare
+    if: inputs.deploy_site
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    env:
+      PDFCRAFT_VERSION: ${{ needs.prepare.outputs.version }}
+      PDFCRAFT_PATCHED: ${{ needs.prepare.outputs.patched }}
+
+    steps:
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Download prepared WASM package
+        uses: actions/download-artifact@v4
+        with:
+          name: pdfcraft-web-package
+          path: downloads
 
       - name: Extract and prepare website
         run: |
@@ -67,6 +233,9 @@ jobs:
 
           touch site/.nojekyll
           echo "$PDFCRAFT_VERSION" > site/version.txt
+          if [[ "$PDFCRAFT_PATCHED" == true ]]; then
+            printf '%s\n' 'patches/pdfcraft-browser-save.patch' 'https://github.com/storytold/pdfcraft/pull/9370' > site/patches-applied.txt
+          fi
 
           echo "Website files:"
           ls -lah site/
@@ -81,7 +250,7 @@ jobs:
           # Download the original PdfCraft application icon.
           gh api --method GET \
             repos/storytold/pdfcraft/contents/assets/app-icon/hicolor/512x512/apps/ai.storyteller.pdfcraft.png \
-            -f ref=v0.23.2 --jq '.content' |
+            -f ref="$PDFCRAFT_VERSION" --jq '.content' |
             base64 --decode > site/pdfcraft-pwa/icon-512.png
 
           PYTHON=python3
@@ -246,7 +415,11 @@ jobs:
           if git diff --cached --quiet; then
             echo "Website is already up to date."
           else
-            git commit -m "Update PdfCraft to $PDFCRAFT_VERSION"
+            if [[ "$PDFCRAFT_PATCHED" == true ]]; then
+              git commit -m "Update PdfCraft to $PDFCRAFT_VERSION (browser-save patch)"
+            else
+              git commit -m "Update PdfCraft to $PDFCRAFT_VERSION"
+            fi
             git push origin HEAD:web
           fi
 
@@ -263,4 +436,5 @@ jobs:
         run: |
           echo "## PdfCraft deployed successfully" >> "$GITHUB_STEP_SUMMARY"
           echo "Version: $PDFCRAFT_VERSION" >> "$GITHUB_STEP_SUMMARY"
+          echo "Temporary browser-save patch: $PDFCRAFT_PATCHED" >> "$GITHUB_STEP_SUMMARY"
           echo "Website: ${{ steps.deployment.outputs.page_url }}" >> "$GITHUB_STEP_SUMMARY"
